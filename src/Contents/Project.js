@@ -187,7 +187,7 @@ function Project() {
       <Container>
         <SectionHeading
           id="projects-heading"
-          eyebrow="Selected work"
+          eyebrow=""
           title="Projects"
           description="A few things I’ve built, and the problems I wanted them to solve."
           className="mb-section-head"

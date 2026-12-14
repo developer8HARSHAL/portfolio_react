@@ -1,11 +1,9 @@
 import { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
-import { navLinks, RESUME_URL } from '../config/navigation';
+import { navLinks, secondaryLinks, RESUME_URL } from '../config/navigation';
 import Container from './ui/Container';
-import SocialLinks from './ui/SocialLinks';
 import PillButton from './ui/PillButton';
-import SOCIAL_LINK_ITEMS from '../data/socialLinks';
 import { useTheme } from '../context/ThemeContext';
 import { scrollToId } from '../utils/scrollToId';
 
@@ -14,8 +12,17 @@ const REVEAL_ZONE = 80;
 const HIDE_DELAY = 450;
 const SCROLL_STEP = 6;
 
+const MOBILE_RAIL_ITEMS = [
+  { label: 'Home', id: 'home', kind: 'scroll' },
+  ...navLinks.filter((item) => item.id !== 'contact'),
+  ...secondaryLinks,
+  ...navLinks.filter((item) => item.id === 'contact'),
+];
+
 const Header = () => {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const [menuOpenedFromRail, setMenuOpenedFromRail] = useState(false);
+  const [showMobileRail, setShowMobileRail] = useState(false);
   const [isScrolled, setIsScrolled] = useState(false);
   const [activeSection, setActiveSection] = useState('home');
   const [isHidden, setIsHidden] = useState(false);
@@ -26,51 +33,48 @@ const Header = () => {
   const menuOpenRef = useRef(false);
   const mobileMenuRef = useRef(null);
   const mobileToggleRef = useRef(null);
+  const railToggleRef = useRef(null);
+  const menuReturnFocusRef = useRef(null);
   const navigate = useNavigate();
   const location = useLocation();
   const { theme, toggleTheme } = useTheme();
 
   useEffect(() => {
-    const scrollIds = navLinks.filter((l) => l.kind === 'scroll').map((l) => l.id);
+    const sectionIds = ['home', ...navLinks.filter((item) => item.kind === 'scroll').map((item) => item.id)];
 
     const handleScroll = () => {
       setIsScrolled(window.scrollY > 50);
 
-      const current = scrollIds.find((section) => {
-        const element = document.getElementById(section);
-        if (element) {
-          const rect = element.getBoundingClientRect();
-          return rect.top <= 100 && rect.bottom >= 100;
-        }
-        return false;
-      });
-      if (current) setActiveSection(current);
+      const homeSection = document.getElementById('home');
+      const pastHero = !homeSection || homeSection.getBoundingClientRect().bottom <= 100;
+      setShowMobileRail(location.pathname !== '/' || (window.scrollY > 80 && pastHero));
+
+      const markerY = Math.min(180, Math.max(100, window.innerHeight * 0.3));
+      const current = sectionIds
+        .map((id) => ({ id, element: document.getElementById(id) }))
+        .filter(({ element }) => element && element.getBoundingClientRect().top <= markerY)
+        .pop();
+
+      setActiveSection(current?.id || 'home');
     };
 
-    window.addEventListener('scroll', handleScroll);
+    window.addEventListener('scroll', handleScroll, { passive: true });
+    window.addEventListener('resize', handleScroll);
     handleScroll();
-    return () => window.removeEventListener('scroll', handleScroll);
+    return () => {
+      window.removeEventListener('scroll', handleScroll);
+      window.removeEventListener('resize', handleScroll);
+    };
   }, [location.pathname]);
 
   useEffect(() => {
     menuOpenRef.current = isMobileMenuOpen;
-    if (isMobileMenuOpen) setIsHidden(false);
-  }, [isMobileMenuOpen]);
+    if (isMobileMenuOpen && !menuOpenedFromRail) setIsHidden(false);
+  }, [isMobileMenuOpen, menuOpenedFromRail]);
 
   useEffect(() => {
     setIsHidden(false);
   }, [location.pathname]);
-
-  useEffect(() => {
-    if (!isMobileMenuOpen) return undefined;
-
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-
-    return () => {
-      document.body.style.overflow = previousOverflow;
-    };
-  }, [isMobileMenuOpen]);
 
   useEffect(() => {
     const header = headerRef.current;
@@ -155,41 +159,37 @@ const Header = () => {
 
 
   useEffect(() => {
-    if (!isMobileMenuOpen) return;
+    if (!isMobileMenuOpen) return undefined;
 
     const menu = mobileMenuRef.current;
-    const toggleButton = mobileToggleRef.current;
-    const getFocusableItems = () => Array.from(
-      menu?.querySelectorAll('a[href], button:not([disabled]), [tabindex="0"]') || []
-    ).filter((item) => item.getClientRects().length > 0);
-    getFocusableItems()[0]?.focus();
+    const firstItem = menu?.querySelector('[data-mobile-nav-first]');
+    const fallbackItem = menu?.querySelector('a[href], button:not([disabled])');
+    (firstItem || fallbackItem)?.focus();
 
     const handleKeyDown = (event) => {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        setIsMobileMenuOpen(false);
-        toggleButton?.focus();
-        return;
-      }
-      if (event.key !== 'Tab') return;
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      setIsMobileMenuOpen(false);
+      window.requestAnimationFrame(() => menuReturnFocusRef.current?.focus());
+    };
 
-      const items = getFocusableItems();
-      if (!items.length) return;
-      const first = items[0];
-      const last = items[items.length - 1];
-      if (event.shiftKey && (document.activeElement === first || !menu.contains(document.activeElement))) {
-        event.preventDefault();
-        last.focus();
-      } else if (!event.shiftKey && (document.activeElement === last || !menu.contains(document.activeElement))) {
-        event.preventDefault();
-        first.focus();
-      }
-    };
     document.addEventListener('keydown', handleKeyDown);
-    return () => {
-      document.removeEventListener('keydown', handleKeyDown);
-      toggleButton?.focus();
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [isMobileMenuOpen]);
+
+  useEffect(() => {
+    if (!isMobileMenuOpen) return undefined;
+
+    const handleOutsidePointerDown = (event) => {
+      const target = event.target;
+      if (mobileMenuRef.current?.contains(target)) return;
+      if (target.closest?.('.mobile-menu-container')) return;
+      if (target.closest?.('[aria-controls="mobile-navigation"]')) return;
+      setIsMobileMenuOpen(false);
     };
+
+    document.addEventListener('pointerdown', handleOutsidePointerDown);
+    return () => document.removeEventListener('pointerdown', handleOutsidePointerDown);
   }, [isMobileMenuOpen]);
 
   // Sliding underline beneath the active desktop nav item.
@@ -207,13 +207,23 @@ const Header = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeSection, location.pathname]);
 
-  const toggleMobileMenu = (e) => {
-    e.stopPropagation();
-    setIsMobileMenuOpen(!isMobileMenuOpen);
+  const toggleMobileMenu = (event) => {
+    event?.stopPropagation();
+    if (!isMobileMenuOpen) {
+      const trigger = event?.currentTarget;
+      menuReturnFocusRef.current = trigger || mobileToggleRef.current;
+      setMenuOpenedFromRail(trigger?.dataset?.mobileNavTrigger === 'true');
+      setIsMobileMenuOpen(true);
+      return;
+    }
+    setIsMobileMenuOpen(false);
   };
 
-  const closeMobileMenu = () => {
+  const closeMobileMenu = (restoreFocus = false) => {
     setIsMobileMenuOpen(false);
+    if (restoreFocus) {
+      window.requestAnimationFrame(() => menuReturnFocusRef.current?.focus());
+    }
   };
 
   const goToSection = (targetId) => {
@@ -234,7 +244,9 @@ const Header = () => {
       ? location.pathname === item.path
       : location.pathname === '/' && activeSection === item.id;
 
-  const hidden = isHidden && !isMobileMenuOpen;
+  const activeRailItem = MOBILE_RAIL_ITEMS.find(isActive) || MOBILE_RAIL_ITEMS[0];
+  const activeRailIndex = Math.max(0, MOBILE_RAIL_ITEMS.findIndex((item) => item.id === activeRailItem.id));
+  const hidden = isHidden && (!isMobileMenuOpen || menuOpenedFromRail);
 
   return (
     <>
@@ -345,7 +357,7 @@ const Header = () => {
               onClick={toggleMobileMenu}
               className={`relative ${isMobileMenuOpen ? 'z-[70]' : 'z-50'
                 } w-10 h-10 flex items-center justify-center bg-white/10 hover:bg-white/20 border border-line rounded-tile transition-all duration-300 focus:outline-none focus:ring-2 focus:ring-white/40 flex-shrink-0`}
-              aria-label="Toggle mobile menu"
+              aria-label={isMobileMenuOpen ? 'Close section navigation' : 'Open section navigation'}
               aria-expanded={isMobileMenuOpen}
               aria-controls="mobile-navigation"
             >
@@ -361,62 +373,70 @@ const Header = () => {
     </header>
       {createPortal(
         <div
-          className={`mobile-menu-container fixed inset-0 z-[100] lg:hidden transition-[visibility] duration-300 ${isMobileMenuOpen ? 'visible' : 'invisible pointer-events-none'}`}
-          aria-hidden={!isMobileMenuOpen}
+          className="mobile-menu-container pointer-events-none fixed inset-0 z-[100] lg:hidden"
+          aria-hidden={!showMobileRail && !isMobileMenuOpen}
         >
-          <button
-            type="button"
-            tabIndex={-1}
-            aria-label="Close navigation menu"
-            className={`absolute inset-0 h-full w-full cursor-default bg-ink/65 backdrop-blur-sm transition-opacity duration-300 motion-reduce:transition-none ${isMobileMenuOpen ? 'opacity-100' : 'opacity-0'}`}
-            onClick={closeMobileMenu}
-          />
+          {showMobileRail && (
+            <button
+              ref={railToggleRef}
+              data-mobile-nav-trigger="true"
+              type="button"
+              onClick={toggleMobileMenu}
+              aria-label={isMobileMenuOpen ? 'Close section navigation' : `Open section navigation. Current section: ${activeRailItem.label}, ${activeRailIndex + 1} of ${MOBILE_RAIL_ITEMS.length}`}
+              aria-expanded={isMobileMenuOpen}
+              aria-controls="mobile-navigation"
+              className={`pointer-events-auto fixed right-2 top-1/2 z-[102] flex min-h-[112px] w-10 -translate-y-1/2 flex-col items-center justify-center gap-2 rounded-full border border-line bg-canvas/95 px-2 py-3 text-foreground shadow-xl backdrop-blur-xl transition-colors hover:bg-surface motion-reduce:transition-none ${isMobileMenuOpen ? 'border-accent' : ''}`}
+            >
+              <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true">
+                <path d={isMobileMenuOpen ? 'M6 6l12 12M18 6L6 18' : 'M4 7h16M4 12h16M4 17h16'} strokeWidth="1.8" strokeLinecap="round" />
+              </svg>
+              <span className="text-[10px] font-semibold uppercase tracking-[0.16em]" style={{ writingMode: 'vertical-rl', transform: 'rotate(180deg)' }}>
+                {activeRailItem.label}
+              </span>
+              <span className="h-1.5 w-1.5 rounded-full bg-accent" aria-hidden="true" />
+            </button>
+          )}
 
           <aside
-            role="dialog"
-            aria-modal={isMobileMenuOpen ? true : undefined}
-            aria-label="Mobile navigation"
+            aria-label="Section navigation"
+            aria-hidden={!isMobileMenuOpen}
             id="mobile-navigation"
             ref={mobileMenuRef}
-            className={`absolute inset-y-0 right-0 z-10 flex w-full max-w-[420px] flex-col overflow-y-auto overscroll-contain border-l border-line bg-canvas px-5 pb-6 pt-5 shadow-2xl transition-transform duration-300 ease-out sm:px-7 motion-reduce:transition-none ${isMobileMenuOpen ? 'translate-x-0' : 'translate-x-full'}`}
+            className={`pointer-events-auto fixed right-14 top-1/2 z-[101] flex max-h-[72vh] w-56 max-w-[calc(100vw-4.5rem)] -translate-y-1/2 flex-col overflow-hidden rounded-2xl border border-line bg-canvas/95 p-3 text-foreground shadow-2xl backdrop-blur-xl transition-[opacity,transform,visibility] duration-200 ease-out motion-reduce:transition-none ${isMobileMenuOpen ? 'visible translate-x-0 opacity-100' : 'invisible pointer-events-none translate-x-2 opacity-0'}`}
           >
-            <div className="flex items-center justify-between gap-4 border-b border-line pb-5">
-              <div>
-                <p className="font-display text-lg font-extrabold -tracking-tighter text-foreground">Harshal Pinge.</p>
-                <p className="mt-1 text-xs text-muted">Portfolio navigation</p>
+            <div className="mb-2 flex items-center justify-between gap-3 border-b border-line px-1 pb-3">
+              <div className="min-w-0">
+                <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-muted">Jump to</p>
+                <p className="mt-1 truncate text-sm font-semibold text-foreground">{activeRailItem.label}</p>
               </div>
               <button
                 type="button"
-                onClick={closeMobileMenu}
-                aria-label="Close navigation menu"
-                className="flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-full border border-line bg-surface text-foreground transition-colors hover:bg-surface-raised focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                onClick={() => closeMobileMenu(true)}
+                aria-label="Close section navigation"
+                className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full border border-line bg-surface text-foreground transition-colors hover:bg-surface-raised focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
               >
-                <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true">
+                <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true">
                   <path d="M6 6l12 12M18 6L6 18" strokeWidth="1.8" strokeLinecap="round" />
                 </svg>
               </button>
             </div>
 
-            <div className="mt-6 flex items-center justify-between gap-3">
-              <span className="text-xs font-semibold uppercase tracking-[0.2em] text-muted">Navigate</span>
-              <span className="inline-flex items-center gap-2 text-xs font-medium text-muted-strong">
-                <span className="h-2 w-2 rounded-full bg-accent" />
-                Available for work
-              </span>
-            </div>
-
-            <nav aria-label="Mobile navigation links" className="mt-3 flex flex-col gap-1.5">
-              {navLinks.map((item, index) => {
+            <nav aria-label="Jump to portfolio destination" className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto overscroll-contain">
+              {MOBILE_RAIL_ITEMS.map((item, index) => {
                 const active = isActive(item);
-                const itemClass = `group flex min-h-14 w-full items-center gap-4 rounded-xl border px-4 py-3 text-left text-base font-semibold transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent motion-reduce:transition-none ${active ? 'border-line bg-surface-raised text-foreground' : 'border-transparent text-muted-strong hover:border-line hover:bg-surface hover:text-foreground'}`;
+                const itemClass = `group flex min-h-10 w-full flex-shrink-0 items-center gap-3 rounded-lg border px-3 py-2 text-left text-sm font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent motion-reduce:transition-none ${active ? 'border-line bg-surface-raised text-foreground' : 'border-transparent text-muted-strong hover:border-line hover:bg-surface hover:text-foreground'}`;
                 const itemContent = (
                   <>
-                    <span className={`w-6 flex-shrink-0 font-mono text-xs ${active ? 'text-accent' : 'text-muted'}`}>
+                    <span className={`w-5 flex-shrink-0 font-mono text-[10px] ${active ? 'text-accent' : 'text-muted'}`}>
                       {String(index + 1).padStart(2, '0')}
                     </span>
-                    <span className="flex-1">{item.label}</span>
-                    <svg className={`h-4 w-4 flex-shrink-0 transition-transform duration-200 ${active ? 'translate-x-0 text-accent' : '-translate-x-1 text-muted opacity-60 group-hover:translate-x-0 group-hover:opacity-100'}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true">
-                      <path d="M5 12h14m-6-6l6 6-6 6" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+                    <span className="min-w-0 flex-1">{item.label}</span>
+                    <svg className={`h-3.5 w-3.5 flex-shrink-0 transition-transform duration-150 ${active ? 'text-accent' : 'text-muted group-hover:translate-x-0.5 group-hover:text-foreground'}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true">
+                      {item.kind === 'route' ? (
+                        <path d="M7 17L17 7M8 7h9v9" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+                      ) : (
+                        <path d="M5 12h14m-6-6l6 6-6 6" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+                      )}
                     </svg>
                   </>
                 );
@@ -425,10 +445,10 @@ const Header = () => {
                   <Link
                     key={item.id}
                     to={item.path}
-                    onClick={closeMobileMenu}
+                    onClick={() => closeMobileMenu()}
                     aria-current={active ? 'page' : undefined}
+                    data-mobile-nav-first={index === 0 ? 'true' : undefined}
                     className={`${itemClass} group`}
-                    style={{ animationDelay: `${index * 35}ms` }}
                   >
                     {itemContent}
                   </Link>
@@ -438,8 +458,8 @@ const Header = () => {
                     type="button"
                     onClick={() => goToSection(item.id)}
                     aria-current={active ? 'location' : undefined}
+                    data-mobile-nav-first={index === 0 ? 'true' : undefined}
                     className={`${itemClass} group`}
-                    style={{ animationDelay: `${index * 35}ms` }}
                   >
                     {itemContent}
                   </button>
@@ -447,36 +467,20 @@ const Header = () => {
               })}
             </nav>
 
-            <div className="mt-7 border-t border-line pt-5">
-              <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted">Next step</p>
+            <div className="mt-2 flex items-center justify-between gap-2 border-t border-line px-1 pt-3 text-[10px] text-muted">
+              <span>Portfolio sections</span>
               <a
-                href="#contact"
-                className="btn-pill-dark group mt-3 flex min-h-12 w-full items-center justify-between"
-                onClick={(event) => {
-                  event.preventDefault();
-                  goToSection('contact');
-                }}
+                href={RESUME_URL}
+                target="_blank"
+                rel="noreferrer"
+                onClick={() => closeMobileMenu()}
+                className="inline-flex min-h-8 items-center gap-1 rounded-md px-2 font-semibold text-foreground transition-colors hover:bg-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
               >
-                <span>Let's talk about your project</span>
-                <svg className="h-4 w-4 transition-transform duration-200 group-hover:translate-x-1" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true">
-                  <path d="M5 12h14m-6-6l6 6-6 6" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+                Resume
+                <svg className="h-3 w-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true">
+                  <path d="M14 5h5v5M19 5l-8 8M18 13v5a1 1 0 01-1 1H6a1 1 0 01-1-1V7a1 1 0 011-1h5" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
                 </svg>
               </a>
-
-              <PillButton
-                label="Download resume"
-                href={RESUME_URL}
-                variant="ghost-dark"
-                icon="external"
-                external
-                fullWidth
-                className="mt-3 w-full"
-                onClick={closeMobileMenu}
-              />
-
-              <div className="mt-5 border-t border-line pt-4">
-                <SocialLinks links={SOCIAL_LINK_ITEMS} tone="dark" className="justify-start" />
-              </div>
             </div>
           </aside>
         </div>,

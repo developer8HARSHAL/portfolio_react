@@ -1,4 +1,3 @@
-|-- .env
 |-- .env.example
 |-- .gitignore
 |-- e2e
@@ -11,10 +10,7 @@
     |-- 07-routes.spec.js
     |-- 08-accessibility.spec.js
     |-- global-css-token.test.cjs
-|-- package-lock.json
 |-- package.json
-|-- playwright-report
-    |-- index.html
 |-- playwright.config.js
 |-- postcss.config.js
 |-- public
@@ -93,5 +89,3 @@
         |-- scrollToId.js
         |-- useScrollProgress.js
 |-- tailwind.config.js
-|-- test-results
-    |-- .last-run.json

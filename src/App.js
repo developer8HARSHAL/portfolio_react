@@ -11,7 +11,6 @@ import { scrollToId } from './utils/scrollToId';
 const Home       = lazy(() => import('./Contents/Home'));
 const About      = lazy(() => import('./Contents/About'));
 const Project    = lazy(() => import('./Contents/Project'));
-const Skill      = lazy(() => import('./Contents/Skill'));
 const Contact    = lazy(() => import('./Contents/Contact'));
 const Art        = lazy(() => import('./Contents/Art'));
 const Writing    = lazy(() => import('./Contents/Writing'));
@@ -114,7 +113,6 @@ function App() {
                     <Home />
                     <About />
                     <Project />
-                    <Skill />
                     <Writing limit={3} />
                     <Art limit={3} />
                     <Contact />

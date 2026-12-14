@@ -24,6 +24,7 @@ function IconButton({
       {...props}
     >
       {children || (Icon && <Icon />)}
+      {external && <span className="sr-only"> (opens in a new tab)</span>}
     </a>
   )
 }

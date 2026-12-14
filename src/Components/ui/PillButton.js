@@ -10,8 +10,8 @@ const ICON_BASE =
   'transition-transform duration-200 ease-out motion-reduce:transition-none'
 
 const ICON_MOTION = {
-  arrow: 'group-hover:translate-x-[2px]',
-  external: 'group-hover:translate-x-[2px] group-hover:-translate-y-[2px]',
+  arrow: 'group-hover:translate-x-[2px] group-focus-visible:translate-x-[2px]',
+  external: 'group-hover:translate-x-[2px] group-hover:-translate-y-[2px] group-focus-visible:translate-x-[2px] group-focus-visible:-translate-y-[2px]',
 }
 
 const GHOST = {
